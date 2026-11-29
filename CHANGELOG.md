@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+## [1.0.12] - 2026-11-29
+
+- Batch scripts check out with Windows line endings. Shell scripts and other text files check out with Unix line endings, including scripts added later.
+
 ## [1.0.11] - 2026-11-29
 
 - Windows Git is the official `Git-*.tar.bz2` archive, so the stick includes bash. `git/cmd` stays the only Git directory on PATH. An older MinGit tree is replaced because it has no `usr/bin/bash.exe`.
