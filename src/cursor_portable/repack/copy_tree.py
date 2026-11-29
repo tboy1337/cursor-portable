@@ -116,6 +116,27 @@ def _robocopy(
     return True
 
 
+def _tar_create_command(
+    source: Path,
+    *,
+    skip_names: frozenset[str],
+    skip_dirs: frozenset[str],
+    skip_root_files: frozenset[str],
+) -> list[str]:
+    """Build a tar create command. Excludes stay ahead of the member list.
+
+    GNU tar rejects ``--exclude`` after ``.`` and exits without writing the
+    archive. The member has to be the last argument.
+    """
+    command = ["tar", "-C", str(source)]
+    for name in sorted(skip_names | skip_dirs):
+        command.extend(["--exclude", name])
+    for name in sorted(skip_root_files):
+        command.extend(["--exclude", f"./{name}"])
+    command.extend(["-cf", "-", "."])
+    return command
+
+
 def _tar_copy(
     source: Path,
     destination: Path,
@@ -124,11 +145,12 @@ def _tar_copy(
     skip_dirs: frozenset[str],
     skip_root_files: frozenset[str],
 ) -> bool:
-    command = ["tar", "-C", str(source), "-cf", "-", "."]
-    for name in sorted(skip_names | skip_dirs):
-        command.extend(["--exclude", name])
-    for name in sorted(skip_root_files):
-        command.extend(["--exclude", f"./{name}"])
+    command = _tar_create_command(
+        source,
+        skip_names=skip_names,
+        skip_dirs=skip_dirs,
+        skip_root_files=skip_root_files,
+    )
     try:
         created = subprocess.Popen(
             command,

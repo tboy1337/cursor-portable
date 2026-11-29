@@ -60,6 +60,8 @@ def _container_command(root: Path) -> list[str]:
         "run",
         "--privileged",
         "--rm",
+        # bash -s reads the session script from stdin.
+        "-i",
         "-v",
         f"{root.as_posix()}:/work:ro",
         "-w",
@@ -82,8 +84,10 @@ def _container_command(root: Path) -> list[str]:
 
 def _run(command: list[str], script: str | None = None) -> int:
     LOGGER.info("Running %s", " ".join(command))
+    # UTF-8 bytes preserve the script's LF line endings on Windows.
+    payload = None if script is None else script.encode("utf-8")
     try:
-        completed = subprocess.run(command, check=False, input=script, text=True)
+        completed = subprocess.run(command, check=False, input=payload)
     except OSError as exc:
         LOGGER.error("Could not run %s: %s", command[0], exc)
         return 1

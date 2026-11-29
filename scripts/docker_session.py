@@ -26,7 +26,14 @@ from cursor_portable.cli.live import install_payload
 from cursor_portable.constants import PATH_BLOCK_START
 from cursor_portable.disk.volume import Volume
 from cursor_portable.failure import Failure
-from cursor_portable.install.acquire import copy_tool_package, ensure_python, host_arch
+from cursor_portable.install.acquire import (
+    copy_tool_package,
+    ensure_bash,
+    ensure_git,
+    ensure_pwsh,
+    ensure_python,
+    host_arch,
+)
 from cursor_portable.models import (
     HostSystem,
     InstallChoices,
@@ -45,7 +52,8 @@ _RC_NAMES = (".profile", ".bashrc")
 _IMAGE = Path(tempfile.gettempdir()) / "cursor-portable-stick.img"
 _MOUNT = Path("/mnt/cursor-portable-stick")
 _LABEL = "PORTABLE"
-_IMAGE_BYTES = 1024 * 1024 * 1024
+# Unpacked Python, Git, and PowerShell do not fit in 1 GiB.
+_IMAGE_BYTES = 4 * 1024 * 1024 * 1024
 _READY = Path(tempfile.gettempdir()) / "cursor-session-ready"
 _STOP = Path(tempfile.gettempdir()) / "cursor-session-stop"
 _READY_TIMEOUT = 90.0
@@ -158,6 +166,30 @@ def _finish(
     return 0
 
 
+def _prepare_payload(payload: Path, arch: str) -> str | None:
+    """Download the runtimes the session checks. Return an error message."""
+    steps = (
+        ("Python", ensure_python),
+        ("Git", ensure_git),
+        ("PowerShell", ensure_pwsh),
+        ("bash", ensure_bash),
+    )
+    for title, ensure in steps:
+        if title == "bash" and not bash_is_published(HostSystem.LINUX, arch):
+            LOGGER.info("No published bash for %s", arch)
+            continue
+        LOGGER.info("Downloading portable %s for %s into %s", title, arch, payload)
+        ready = ensure(
+            HostSystem.LINUX,
+            payload,
+            arch=arch,
+            progress=_progress,
+        )
+        if ready is not None:
+            return ready.message
+    return None
+
+
 def _install_stick(volume: Volume) -> StickLayout | str:
     payload = Path(
         os.environ.get(
@@ -168,15 +200,9 @@ def _install_stick(volume: Volume) -> StickLayout | str:
     arch = host_arch()
     if isinstance(arch, Failure):
         return arch.message
-    LOGGER.info("Downloading portable Python for %s into %s", arch, payload)
-    ready = ensure_python(
-        HostSystem.LINUX,
-        payload,
-        arch=arch,
-        progress=_progress,
-    )
-    if ready is not None:
-        return ready.message
+    prepared = _prepare_payload(payload, arch)
+    if prepared is not None:
+        return prepared
     copied = copy_tool_package(payload / "tool")
     if copied is not None:
         return copied.message

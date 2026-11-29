@@ -1311,3 +1311,16 @@ def test_bundled_extractors_are_preferred(tmp_path: Path, monkeypatch: object) -
     assert acquire.innoextract_executable(tmp_path / "other", allow_path=False) == str(
         tools / "innoextract.exe"
     )
+
+
+def test_tar_excludes_precede_the_archive_member() -> None:
+    """GNU tar ignores --exclude placed after the member and exits."""
+    command = copy_tree._tar_create_command(  # pylint: disable=protected-access
+        Path("/src"),
+        skip_names=frozenset({"unins000.exe"}),
+        skip_dirs=frozenset({"cache"}),
+        skip_root_files=frozenset({"unins000.dat"}),
+    )
+    assert command[-3:] == ["-cf", "-", "."]
+    assert command.index("--exclude") < command.index("-cf")
+    assert command[-1] == "."

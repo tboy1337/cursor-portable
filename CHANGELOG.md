@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.0.13] - 2026-11-29
+
+- Host uninstall removes a cache that contains read-only files, including Git pack files.
+- A Linux copy passes tar excludes before the archive member, which GNU tar requires.
+- The optional Linux container session attaches its script on stdin, downloads Git, PowerShell, and published bash, and uses a 4 GiB ext4 image.
+
 ## [1.0.12] - 2026-11-29
 
 - Batch scripts check out with Windows line endings. Shell scripts and other text files check out with Unix line endings, including scripts added later.

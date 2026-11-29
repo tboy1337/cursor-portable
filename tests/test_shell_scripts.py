@@ -103,6 +103,7 @@ def test_session_stub_is_the_shell_file(tmp_path: Path) -> None:
 def test_docker_session_runs_the_shell_file() -> None:
     root = Path(__file__).resolve().parents[1]
     command = _container_command(root)
+    assert "-i" in command
     assert command[-2:] == ["bash", "-s"]
     assert _SESSION == (root / "tests" / "shell" / "run_docker_session.sh").read_text(
         encoding="utf-8"

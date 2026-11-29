@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 from pathlib import Path
+import stat
 import tarfile
 import zipfile
 
@@ -56,6 +57,7 @@ from cursor_portable.host.cleanup import (
     cleanup_session,
     default_host_root,
     delete_managed_shortcuts,
+    delete_runtime_cache,
 )
 from cursor_portable.install.apply import install_tree, scope_dir
 from cursor_portable.json_io import dump_object, load_object
@@ -1339,3 +1341,14 @@ def test_apply_disk_commands(monkeypatch: object, capsys: object) -> None:
     )
     captured = capsys.readouterr()  # type: ignore[attr-defined]
     assert "later" in captured.out
+
+
+def test_delete_runtime_cache_removes_readonly_files(tmp_path: Path) -> None:
+    """Git pack files are read-only. Host cleanup still removes them."""
+    host = tmp_path / "host"
+    locked = host / "runtime" / "cache" / "pack.idx"
+    locked.parent.mkdir(parents=True)
+    locked.write_bytes(b"pack")
+    locked.chmod(stat.S_IREAD)
+    delete_runtime_cache(host)
+    assert not (host / "runtime").exists()

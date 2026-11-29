@@ -7,6 +7,7 @@ import logging
 import os
 from pathlib import Path
 import shutil
+import stat
 
 from cursor_portable.constants import HOST_DIR_NAME, RUNTIME_DIR_NAME
 from cursor_portable.launcher.home_link import is_our_home_target
@@ -115,7 +116,18 @@ def default_host_root(
     return home / ".cache" / HOST_DIR_NAME
 
 
+def _make_writable(path: Path) -> None:
+    """Clear the Windows read-only bit so ``rmtree`` can remove Git packs."""
+    path.chmod(stat.S_IWRITE)
+    if not path.is_dir() or path.is_symlink():
+        return
+    for child in path.rglob("*"):
+        child.chmod(stat.S_IWRITE)
+
+
 def _delete_tree(path: Path) -> None:
-    if path.exists():
-        shutil.rmtree(path)
-        LOGGER.info("Deleted %s", path)
+    if not path.exists():
+        return
+    _make_writable(path)
+    shutil.rmtree(path)
+    LOGGER.info("Deleted %s", path)
