@@ -1,0 +1,50 @@
+name: static bash
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: linux-x64
+          - runner: ubuntu-24.04-arm
+            target: linux-arm64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build with musl
+        run: docker run --rm -v "$PWD:/work" -w /work alpine:3.22 sh scripts/build_static_bash.sh ${{ matrix.target }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bash-${{ matrix.target }}
+          path: build/static-bash/${{ matrix.target }}/bash-${{ matrix.target }}
+          if-no-files-found: error
+
+  macos:
+    name: ${{ matrix.target }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-latest
+            target: macos-arm64
+          - runner: macos-13
+            target: macos-x64
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Build against libSystem
+        run: sh scripts/build_static_bash.sh ${{ matrix.target }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bash-${{ matrix.target }}
+          path: build/static-bash/${{ matrix.target }}/bash-${{ matrix.target }}
+          if-no-files-found: error

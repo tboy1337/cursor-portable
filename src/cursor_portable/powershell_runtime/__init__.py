@@ -1,0 +1,1 @@
+"""Pinned portable PowerShell selection."""

@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
-"""Install portable CPython and Git on a loop volume and check pip and uv.
+"""Install portable runtimes on a loop volume and check the session PATH.
 
 This process runs inside the Linux image. It downloads the relocatable
-interpreter and Git, prepends them for one stub Cursor session, and checks
-that the container's pip and uv are unchanged afterwards.
+interpreter, Git, and PowerShell, copies static bash when one is published,
+prepends them for one stub Cursor session, and checks that the container's
+pip and uv are unchanged afterwards.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ import sys
 import tempfile
 import time
 
+from cursor_portable.bash_runtime.pin import bash_is_published
 from cursor_portable.cli.launch_cmd import uninstall_host
 from cursor_portable.cli.live import install_payload
 from cursor_portable.constants import PATH_BLOCK_START
@@ -37,7 +39,7 @@ from cursor_portable.repack.layout import StickLayout
 LOGGER = logging.getLogger("docker_session")
 _HOST_PIP = "/usr/local/bin/pip"
 _HOST_UV = "/usr/local/bin/uv"
-_WHICH_ORDER = ("python", "pip", "uv", "git")
+_WHICH_ORDER = ("python", "pip", "uv", "git", "pwsh", "bash")
 _WHICH_NAMES = frozenset(_WHICH_ORDER)
 _RC_NAMES = (".profile", ".bashrc")
 _IMAGE = Path(tempfile.gettempdir()) / "cursor-portable-stick.img"
@@ -116,9 +118,9 @@ def _exercise(
     if problem is not None:
         LOGGER.error("%s", problem)
         return 1
-    git_file = layout.git / "bin" / "git"
-    if not git_file.is_file():
-        LOGGER.error("The stick Git is missing at %s", git_file)
+    missing = _missing_runtime(layout)
+    if missing is not None:
+        LOGGER.error("%s", missing)
         return 1
     _write_stub(layout.app)
     code = _run_launch(home, layout, before_files)
@@ -148,11 +150,11 @@ def _finish(
     if not interpreter.is_file():
         LOGGER.error("The stick interpreter was removed from %s", interpreter)
         return 1
-    git_file = layout.git / "bin" / "git"
-    if not git_file.is_file():
-        LOGGER.error("The stick Git was removed from %s", git_file)
+    missing = _missing_runtime(layout)
+    if missing is not None:
+        LOGGER.error("%s", missing)
         return 1
-    LOGGER.info("Host pip and uv match the snapshot. The stick Python and Git remain.")
+    LOGGER.info("Host pip and uv match the snapshot. The stick runtimes remain.")
     return 0
 
 
@@ -199,11 +201,30 @@ def _choices(volume: Volume, arch: str) -> InstallChoices:
         typed_label=volume.label,
         target_os=HostSystem.LINUX,
         target_arch=arch,
+        include_bash=bash_is_published(HostSystem.LINUX, arch),
     )
 
 
 def _progress(message: str) -> None:
     LOGGER.info("%s", message)
+
+
+def _missing_runtime(layout: StickLayout) -> str | None:
+    """Return a message when a required stick runtime is absent."""
+    git_file = layout.git / "bin" / "git"
+    if not git_file.is_file():
+        return f"The stick Git is missing at {git_file}"
+    pwsh_file = layout.pwsh / "pwsh"
+    if not pwsh_file.is_file():
+        return f"The stick PowerShell is missing at {pwsh_file}"
+    arch = host_arch()
+    if isinstance(arch, Failure):
+        return arch.message
+    bash_file = layout.bash / "bin" / "bash"
+    if bash_is_published(HostSystem.LINUX, arch) and not bash_file.is_file():
+        return f"The stick bash is missing at {bash_file}"
+    LOGGER.info("Stick Git, PowerShell, and bash checks passed")
+    return None
 
 
 def _require_stick_bin(bin_dir: Path) -> str | None:
@@ -262,7 +283,7 @@ def _observe_session(
         return 1
     if not _block_state(home, present=True):
         return 1
-    problem = _expect_session_paths(layout.python / "bin", layout.git / "bin")
+    problem = _expect_session_paths(layout)
     if problem is not None:
         LOGGER.error("%s", problem)
         return 1
@@ -362,19 +383,29 @@ def _expect_host_tools(found: dict[str, str]) -> str | None:
     return None
 
 
-def _expect_session_paths(python_bin: Path, git_bin: Path) -> str | None:
+def _expect_session_paths(layout: StickLayout) -> str | None:
+    python_bin = layout.python / "bin"
     python = _login_which("python")
     pip = _login_which("pip")
     uv = _login_which("uv")
     git = _login_which("git")
+    pwsh = _login_which("pwsh")
     if not _on_stick(python, python_bin):
         return f"python resolved to {python or '(absent)'}"
     if not _on_stick(pip, python_bin):
         return f"pip resolved to {pip or '(absent)'}"
     if uv != _HOST_UV:
         return f"uv resolved to {uv or '(absent)'}"
-    if not _on_stick(git, git_bin):
+    if not _on_stick(git, layout.git / "bin"):
         return f"git resolved to {git or '(absent)'}"
+    if not _on_stick(pwsh, layout.pwsh):
+        return f"pwsh resolved to {pwsh or '(absent)'}"
+    bash_file = layout.bash / "bin" / "bash"
+    if not bash_file.is_file():
+        return None
+    bash = _login_which("bash")
+    if not _on_stick(bash, layout.bash / "bin"):
+        return f"bash resolved to {bash or '(absent)'}"
     return None
 
 

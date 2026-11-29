@@ -15,6 +15,13 @@ import zipfile
 
 import cursor_portable
 from cursor_portable._version import __version__, write_version_stamp
+from cursor_portable.bash_runtime.pin import (
+    bash_asset_name,
+    bash_executable,
+    bash_tree_matches,
+    committed_sha256,
+    vendored_bash,
+)
 from cursor_portable.constants import MIN_CURSOR_BYTES
 from cursor_portable.download.catalog import cli_install_url, ide_target
 from cursor_portable.download.cli_script import cli_archive_url
@@ -22,7 +29,7 @@ from cursor_portable.download.fetch import download_https
 from cursor_portable.download.http_client import UrllibClient
 from cursor_portable.download.resolve import resolve_ide
 from cursor_portable.download.sum_file import expected_sha256
-from cursor_portable.download.verify_file import check_download
+from cursor_portable.download.verify_file import check_download, file_sha256
 from cursor_portable.failure import Failure
 from cursor_portable.git_runtime.extract import extract_git_archive
 from cursor_portable.git_runtime.pin import (
@@ -31,12 +38,30 @@ from cursor_portable.git_runtime.pin import (
     parse_sha256_text,
     select_git_asset,
 )
+from cursor_portable.install.runtime_place import (
+    AssetRequest,
+    Checksum,
+    ChooseAsset,
+    TreeRequest,
+    fetch_verified_asset,
+    place_runtime_tree,
+)
 from cursor_portable.models import (
     HostSystem,
     InstallChoices,
     InstallScope,
     ProductKind,
     host_system_name,
+)
+from cursor_portable.powershell_runtime.extract import (
+    powershell_root,
+    unpack_powershell,
+)
+from cursor_portable.powershell_runtime.pin import (
+    HASH_ASSET,
+    powershell_release_url,
+    powershell_tree_matches,
+    select_powershell_asset,
 )
 from cursor_portable.python_runtime.pin import (
     ASSET_MARKERS,
@@ -63,6 +88,7 @@ _PYTHON_RELEASE = (
     "https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest"
 )
 _INNO_FILES = frozenset({"innoextract.exe", "libbz2-1.dll"})
+_RUNTIME_MINIMUM_BYTES = 5_000_000
 
 
 def payload_cache() -> Path:
@@ -139,6 +165,24 @@ def acquire_payload(
     )
     if git_ready is not None:
         return git_ready
+    if choices.include_powershell:
+        pwsh_ready = ensure_pwsh(
+            choices.target_os,
+            destination,
+            arch=choices.target_arch,
+            progress=progress,
+        )
+        if pwsh_ready is not None:
+            return pwsh_ready
+    if choices.include_bash and choices.target_os is not HostSystem.WINDOWS:
+        bash_ready = ensure_bash(
+            choices.target_os,
+            destination,
+            arch=choices.target_arch,
+            progress=progress,
+        )
+        if bash_ready is not None:
+            return bash_ready
     if choices.product in {ProductKind.IDE, ProductKind.BOTH}:
         ide_ready = ensure_ide(choices, system, destination, progress=progress)
         if ide_ready is not None:
@@ -181,51 +225,28 @@ def ensure_python(
     progress: Progress | None = None,
 ) -> Failure | None:
     """Download the pinned relocatable CPython into ``destination/python``."""
-    folder = destination / "python"
-    if python_tree_matches(folder):
-        LOGGER.info("Using the Python already in %s", folder)
-        _report(progress, "Using the portable Python already downloaded")
-        return None
-    if _python_present(folder):
-        LOGGER.info(
-            "Replacing Python in %s because it is not CPython %s",
-            folder,
-            PYTHON_MINOR,
-        )
-        _report(progress, f"Replacing portable Python with CPython {PYTHON_MINOR}")
-    chosen = arch
-    if not chosen:
-        detected = host_arch()
-        if isinstance(detected, Failure):
-            return detected
-        chosen = detected
-    _report(progress, "Downloading portable Python")
-    archive = _python_archive(
-        system,
-        chosen,
-        destination / "downloads",
+    return place_runtime_tree(
+        TreeRequest(
+            title="Python",
+            directory="python",
+            kept_progress="Using the portable Python already downloaded",
+            downloading="Downloading portable Python",
+            extracting="Extracting portable Python",
+            extract_name="python-src",
+            create_extract_dir=True,
+            matches=python_tree_matches,
+            is_stale=_python_present,
+            announce_stale=_announce_python_replacement,
+            fetch=_python_archive,
+            unpack=_unpack_python,
+            locate=_python_root,
+        ),
+        system=system,
+        destination=destination,
+        arch=arch,
         progress=progress,
+        detect_arch=host_arch,
     )
-    if isinstance(archive, Failure):
-        return archive
-    extracted = destination / "downloads" / "python-src"
-    if extracted.exists():
-        shutil.rmtree(extracted)
-    extracted.mkdir(parents=True)
-    _report(progress, "Extracting portable Python")
-    try:
-        with tarfile.open(archive, "r:*") as handle:
-            handle.extractall(extracted, filter="data")
-    except (OSError, tarfile.TarError, TypeError, ValueError) as exc:
-        return Failure("python", f"Could not extract {archive.name}: {exc}")
-    root = _python_root(extracted)
-    if isinstance(root, Failure):
-        return root
-    if folder.exists():
-        shutil.rmtree(folder)
-    shutil.copytree(root, folder)
-    LOGGER.info("Installed portable Python in %s", folder)
-    return None
 
 
 def ensure_git(
@@ -236,44 +257,84 @@ def ensure_git(
     progress: Progress | None = None,
 ) -> Failure | None:
     """Download a relocatable Git into ``destination/git``."""
-    folder = destination / "git"
-    if git_tree_matches(folder):
-        LOGGER.info("Using the Git already in %s", folder)
-        _report(progress, "Using the portable Git already downloaded")
-        return None
-    if folder.exists():
-        LOGGER.info("Replacing Git in %s because it has no git executable", folder)
-        _report(progress, "Replacing portable Git")
-    chosen = arch
-    if not chosen:
-        detected = host_arch()
-        if isinstance(detected, Failure):
-            return detected
-        chosen = detected
-    _report(progress, "Downloading portable Git")
-    archive = _git_archive(
-        system,
-        chosen,
-        destination / "downloads",
+    return place_runtime_tree(
+        TreeRequest(
+            title="Git",
+            directory="git",
+            kept_progress="Using the portable Git already downloaded",
+            downloading="Downloading portable Git",
+            extracting="Extracting portable Git",
+            extract_name="git-src",
+            create_extract_dir=False,
+            matches=git_tree_matches,
+            is_stale=_directory_exists,
+            announce_stale=_announce_git_replacement,
+            fetch=_git_archive,
+            unpack=extract_git_archive,
+            locate=_git_root,
+        ),
+        system=system,
+        destination=destination,
+        arch=arch,
         progress=progress,
+        detect_arch=host_arch,
     )
-    if isinstance(archive, Failure):
-        return archive
-    extracted = destination / "downloads" / "git-src"
-    if extracted.exists():
-        shutil.rmtree(extracted)
-    _report(progress, "Extracting portable Git")
-    extracted_ok = extract_git_archive(archive, extracted)
-    if extracted_ok is not None:
-        return extracted_ok
-    root = _git_root(extracted)
-    if isinstance(root, Failure):
-        return root
-    if folder.exists():
-        shutil.rmtree(folder)
-    shutil.copytree(root, folder)
-    LOGGER.info("Installed portable Git in %s", folder)
-    return None
+
+
+def ensure_pwsh(
+    system: HostSystem,
+    destination: Path,
+    *,
+    arch: str | None = None,
+    progress: Progress | None = None,
+) -> Failure | None:
+    """Download portable PowerShell 7 into ``destination/pwsh``."""
+    return place_runtime_tree(
+        TreeRequest(
+            title="PowerShell",
+            directory="pwsh",
+            kept_progress="Using the portable PowerShell already downloaded",
+            downloading="Downloading portable PowerShell",
+            extracting="Extracting portable PowerShell",
+            extract_name="pwsh-src",
+            create_extract_dir=True,
+            matches=powershell_tree_matches,
+            is_stale=_directory_exists,
+            announce_stale=_announce_pwsh_replacement,
+            fetch=_pwsh_archive,
+            unpack=unpack_powershell,
+            locate=powershell_root,
+        ),
+        system=system,
+        destination=destination,
+        arch=arch,
+        progress=progress,
+        detect_arch=host_arch,
+    )
+
+
+def ensure_bash(
+    system: HostSystem,
+    destination: Path,
+    *,
+    arch: str | None = None,
+    progress: Progress | None = None,
+) -> Failure | None:
+    """Install the committed static bash into ``destination/bash``."""
+    if system is HostSystem.WINDOWS:
+        return Failure("bash", "Windows bash is provided by the portable Git tree.")
+    chosen = _chosen_runtime_arch(arch)
+    if isinstance(chosen, Failure):
+        return chosen
+    name = bash_asset_name(system, chosen)
+    if name is None:
+        return Failure("bash", f"No portable bash build for {system.value} {chosen}.")
+    folder = destination / "bash"
+    if bash_tree_matches(folder):
+        LOGGER.info("Using the bash already in %s", folder)
+        _report(progress, "Using the portable bash already downloaded")
+        return None
+    return _install_vendored_bash(name, folder, progress)
 
 
 def ensure_ide(
@@ -565,82 +626,192 @@ def _extract_cli_archive(archive: Path, folder: Path) -> Failure | None:
     return None
 
 
+def _announce_pwsh_replacement(folder: Path, progress: Progress | None) -> None:
+    LOGGER.info("Replacing PowerShell in %s because it has no pwsh executable", folder)
+    _report(progress, "Replacing portable PowerShell")
+
+
+def _chosen_runtime_arch(arch: str | None) -> str | Failure:
+    if arch:
+        return arch
+    return host_arch()
+
+
+def _install_vendored_bash(
+    name: str,
+    folder: Path,
+    progress: Progress | None,
+) -> Failure | None:
+    digest = committed_sha256(name)
+    if digest is None:
+        return Failure("bash", f"No SHA-256 published for {name}.")
+    binary = vendored_bash(name)
+    if binary is None:
+        return Failure("bash", f"No portable bash binary published for {name}.")
+    if file_sha256(binary) != digest:
+        return Failure("bash", f"SHA-256 mismatch for {name}.")
+    _report(progress, "Copying portable bash")
+    target = bash_executable(folder)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(binary, target)
+    target.chmod(target.stat().st_mode | 0o755)
+    LOGGER.info("Installed portable bash in %s", folder)
+    return None
+
+
+def _announce_python_replacement(folder: Path, progress: Progress | None) -> None:
+    LOGGER.info(
+        "Replacing Python in %s because it is not CPython %s",
+        folder,
+        PYTHON_MINOR,
+    )
+    _report(progress, f"Replacing portable Python with CPython {PYTHON_MINOR}")
+
+
+def _announce_git_replacement(folder: Path, progress: Progress | None) -> None:
+    LOGGER.info("Replacing Git in %s because it has no git executable", folder)
+    _report(progress, "Replacing portable Git")
+
+
+def _directory_exists(folder: Path) -> bool:
+    return folder.exists()
+
+
+def _unpack_python(archive: Path, extracted: Path) -> Failure | None:
+    try:
+        with tarfile.open(archive, "r:*") as handle:
+            handle.extractall(extracted, filter="data")
+    except (OSError, tarfile.TarError, TypeError, ValueError) as exc:
+        return Failure("python", f"Could not extract {archive.name}: {exc}")
+    return None
+
+
 def _python_archive(
     system: HostSystem,
     arch: str,
     downloads: Path,
-    *,
     progress: Progress | None = None,
 ) -> Path | Failure:
-    client = UrllibClient()
-    parsed = _python_release(client)
-    if isinstance(parsed, Failure):
-        return parsed
-    selected = _python_choice(parsed, system, arch)
-    if isinstance(selected, Failure):
-        return selected
-    name, url = selected
-    expected = _python_sha256(parsed, name, downloads)
-    if isinstance(expected, Failure):
-        return expected
-    archive = downloads / name
-    failure = download_https(
-        url,
-        archive,
-        minimum_bytes=5_000_000,
-        expected_sha256=expected,
-        progress=progress,
+    return _fetch_runtime_asset(
+        code="python",
+        release_url=_PYTHON_RELEASE,
+        system=system,
+        arch=arch,
+        downloads=downloads,
         progress_label="portable Python",
+        progress=progress,
+        choose=_python_choice,
+        checksum=_python_sha256,
     )
-    if failure is not None:
-        return failure
-    confirmed = check_download(
-        archive, minimum_bytes=5_000_000, expected_sha256=expected
-    )
-    if confirmed is not None:
-        return confirmed
-    return archive
 
 
-def _python_release(client: UrllibClient) -> dict[str, object] | Failure:
-    return _release_document(client, _PYTHON_RELEASE, "python")
+def _pwsh_archive(
+    system: HostSystem,
+    arch: str,
+    downloads: Path,
+    progress: Progress | None = None,
+) -> Path | Failure:
+    return _fetch_runtime_asset(
+        code="pwsh",
+        release_url=powershell_release_url(),
+        system=system,
+        arch=arch,
+        downloads=downloads,
+        progress_label="portable PowerShell",
+        progress=progress,
+        choose=_pwsh_choice,
+        checksum=_pwsh_sha256,
+    )
 
 
 def _git_archive(
     system: HostSystem,
     arch: str,
     downloads: Path,
-    *,
     progress: Progress | None = None,
 ) -> Path | Failure:
-    client = UrllibClient()
-    parsed = _release_document(client, git_release_url(system), "git")
-    if isinstance(parsed, Failure):
-        return parsed
-    selected = _git_choice(parsed, system, arch)
-    if isinstance(selected, Failure):
-        return selected
-    name, url = selected
-    expected = _git_sha256(parsed, name, downloads)
-    if isinstance(expected, Failure):
-        return expected
-    archive = downloads / name
-    failure = download_https(
-        url,
-        archive,
-        minimum_bytes=5_000_000,
-        expected_sha256=expected,
-        progress=progress,
+    return _fetch_runtime_asset(
+        code="git",
+        release_url=git_release_url(system),
+        system=system,
+        arch=arch,
+        downloads=downloads,
         progress_label="portable Git",
+        progress=progress,
+        choose=_git_choice,
+        checksum=_git_sha256,
     )
+
+
+def _fetch_runtime_asset(
+    *,
+    code: str,
+    release_url: str,
+    system: HostSystem,
+    arch: str,
+    downloads: Path,
+    progress_label: str,
+    progress: Progress | None,
+    choose: ChooseAsset,
+    checksum: Checksum,
+) -> Path | Failure:
+    return fetch_verified_asset(
+        AssetRequest(
+            code=code,
+            release_url=release_url,
+            system=system,
+            arch=arch,
+            downloads=downloads,
+            minimum_bytes=_RUNTIME_MINIMUM_BYTES,
+            progress_label=progress_label,
+            progress=progress,
+            client=UrllibClient(),
+            choose=choose,
+            checksum=checksum,
+            download=download_https,
+            verify=check_download,
+            load_release=_release_document,
+        )
+    )
+
+
+def _pwsh_choice(
+    document: dict[str, object],
+    system: HostSystem,
+    arch: str,
+) -> tuple[str, str] | Failure:
+    name = select_powershell_asset(_asset_names(document), system, arch)
+    if name is None:
+        return Failure(
+            "pwsh",
+            f"No portable PowerShell build for {system.value} {arch}.",
+        )
+    LOGGER.info("Selected portable PowerShell asset %s", name)
+    url = _asset_url(document, name)
+    if url is None:
+        return Failure("pwsh", f"Release JSON has no URL for {name}.")
+    return name, url
+
+
+def _pwsh_sha256(
+    document: dict[str, object],
+    name: str,
+    downloads: Path,
+) -> str | Failure:
+    found = _asset_sha256(document, name)
+    if found is not None:
+        return found
+    sums_url = _asset_url(document, HASH_ASSET)
+    if sums_url is None:
+        return Failure("pwsh", f"No SHA-256 published for {name}.")
+    sums_path = downloads / HASH_ASSET
+    failure = download_https(sums_url, sums_path, minimum_bytes=64)
     if failure is not None:
         return failure
-    confirmed = check_download(
-        archive, minimum_bytes=5_000_000, expected_sha256=expected
-    )
-    if confirmed is not None:
-        return confirmed
-    return archive
+    listed = expected_sha256(sums_path.read_text(encoding="utf-8"), name)
+    if listed is None:
+        return Failure("pwsh", f"No SHA-256 published for {name}.")
+    return listed
 
 
 def _git_choice(

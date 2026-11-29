@@ -146,12 +146,107 @@ def unix_launcher_text() -> str:
     return UNIX_LAUNCHER
 
 
+WINDOWS_SHELL = """@echo off
+rem Purpose: open cmd, pwsh, or bash with the stick on this process PATH only.
+setlocal EnableExtensions
+cd /d "%~dp0"
+set "PATH=%~dp0python;%~dp0python\\Scripts;%~dp0git\\cmd;%~dp0pwsh;%PATH%"
+set "POWERSHELL_TELEMETRY_OPTOUT=1"
+set "POWERSHELL_UPDATECHECK=Off"
+if /I "%~1"=="pwsh" goto :pwsh
+if /I "%~1"=="bash" goto :bash
+if /I "%~1"=="cmd" goto :prompt
+if "%~1"=="" goto :prompt
+echo Usage: CursorPortable-Shell.cmd cmd, pwsh, or bash
+exit /b 2
+
+:pwsh
+if not exist "%~dp0pwsh\\pwsh.exe" goto :missingpwsh
+"%~dp0pwsh\\pwsh.exe" -NoLogo
+set "EXIT_CODE=%ERRORLEVEL%"
+exit /b %EXIT_CODE%
+
+:missingpwsh
+echo Portable PowerShell was not found.
+exit /b 1
+
+:bash
+if exist "%~dp0git\\bin\\bash.exe" goto :bashbin
+if exist "%~dp0git\\usr\\bin\\bash.exe" goto :bashusr
+echo Portable bash was not found.
+exit /b 1
+
+:bashbin
+"%~dp0git\\bin\\bash.exe" --login -i
+set "EXIT_CODE=%ERRORLEVEL%"
+exit /b %EXIT_CODE%
+
+:bashusr
+"%~dp0git\\usr\\bin\\bash.exe" --login -i
+set "EXIT_CODE=%ERRORLEVEL%"
+exit /b %EXIT_CODE%
+
+:prompt
+cmd.exe /k
+set "EXIT_CODE=%ERRORLEVEL%"
+exit /b %EXIT_CODE%
+"""
+
+UNIX_SHELL = """#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
+export PATH="${ROOT}/python/bin:${ROOT}/git/bin:${ROOT}/pwsh:${ROOT}/bash/bin:${PATH:-}"
+export POWERSHELL_TELEMETRY_OPTOUT=1
+export POWERSHELL_UPDATECHECK=Off
+choose="${1:-}"
+if [[ -z "${choose}" ]]; then
+    if [[ -x "${ROOT}/bash/bin/bash" ]]; then
+        choose="bash"
+    else
+        choose="pwsh"
+    fi
+fi
+case "${choose}" in
+    bash)
+        if [[ ! -x "${ROOT}/bash/bin/bash" ]]; then
+            printf '%s\\n' "Portable bash was not found." >&2
+            exit 1
+        fi
+        exec "${ROOT}/bash/bin/bash" -i
+        ;;
+    pwsh)
+        if [[ ! -x "${ROOT}/pwsh/pwsh" ]]; then
+            printf '%s\\n' "Portable PowerShell was not found." >&2
+            exit 1
+        fi
+        exec "${ROOT}/pwsh/pwsh" -NoLogo
+        ;;
+    *)
+        printf '%s\\n' "Usage: cursor-portable-shell bash or pwsh" >&2
+        exit 2
+        ;;
+esac
+"""
+
+
+def windows_shell_text() -> str:
+    """Return the Windows shell launcher. PATH applies to the child only."""
+    return WINDOWS_SHELL.replace("\n", "\r\n")
+
+
+def unix_shell_text() -> str:
+    """Return the macOS and Linux shell launcher."""
+    return UNIX_SHELL
+
+
 def write_launcher_scripts(directory: Path) -> None:
     """Write the generated launchers and the PowerShell snippets they run."""
     directory.mkdir(parents=True, exist_ok=True)
     payloads = {
         "CursorPortable.cmd": windows_launcher_text().encode("utf-8"),
+        "CursorPortable-Shell.cmd": windows_shell_text().encode("utf-8"),
         "cursor-portable": unix_launcher_text().encode("utf-8"),
+        "cursor-portable-shell": unix_shell_text().encode("utf-8"),
     }
     for name, lines in _powershell_snippets():
         payloads[name] = ("\n".join(lines) + "\n").encode("utf-8")

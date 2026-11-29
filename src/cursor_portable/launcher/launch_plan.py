@@ -31,9 +31,29 @@ def git_segments(layout: StickLayout, system: HostSystem) -> tuple[str, ...]:
     return (str(layout.git / "bin"),)
 
 
+def pwsh_segments(layout: StickLayout) -> tuple[str, ...]:
+    """Directory prepended so the portable PowerShell is on PATH."""
+    return (str(layout.pwsh),)
+
+
+def bash_segments(layout: StickLayout, system: HostSystem) -> tuple[str, ...]:
+    """Directory prepended for the static bash on macOS and Linux.
+
+    Windows bash is started by its absolute path. ``git/usr/bin`` is not added.
+    """
+    if system is HostSystem.WINDOWS:
+        return ()
+    return (str(layout.bash / "bin"),)
+
+
 def session_segments(layout: StickLayout, system: HostSystem) -> tuple[str, ...]:
-    """Python directories, then Git. Python stays ahead of Git."""
-    return python_segments(layout, system) + git_segments(layout, system)
+    """Python, then Git, then PowerShell, then bash on macOS and Linux."""
+    return (
+        python_segments(layout, system)
+        + git_segments(layout, system)
+        + pwsh_segments(layout)
+        + bash_segments(layout, system)
+    )
 
 
 def interpreter_path(layout: StickLayout, system: HostSystem) -> Path:
@@ -78,5 +98,7 @@ def build_launch(
         ("TEMP", str(scratch_dir)),
         ("TMPDIR", str(scratch_dir)),
         ("NODE_NO_WARNINGS", "1"),
+        ("POWERSHELL_TELEMETRY_OPTOUT", "1"),
+        ("POWERSHELL_UPDATECHECK", "Off"),
     )
     return LaunchCommand(argv=argv, extra_env=env)

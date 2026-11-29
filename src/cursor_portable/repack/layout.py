@@ -22,12 +22,16 @@ class StickLayout:
     temp: Path
     python: Path
     git: Path
+    pwsh: Path
+    bash: Path
     cli: Path
     tool: Path
     meta: Path
     version_file: Path
     windows_launcher: Path
     unix_launcher: Path
+    windows_shell: Path
+    unix_shell: Path
 
     @staticmethod
     def from_root(root: Path) -> StickLayout:
@@ -44,12 +48,16 @@ class StickLayout:
             temp=data / "tmp",
             python=root / "python",
             git=root / "git",
+            pwsh=root / "pwsh",
+            bash=root / "bash",
             cli=root / "cli",
             tool=root / "tool",
             meta=root / "meta",
             version_file=root / "meta" / "version.json",
             windows_launcher=root / "CursorPortable.cmd",
             unix_launcher=root / "cursor-portable",
+            windows_shell=root / "CursorPortable-Shell.cmd",
+            unix_shell=root / "cursor-portable-shell",
         )
 
     @staticmethod

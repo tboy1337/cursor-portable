@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [1.0.11] - 2026-11-29
+
+- Windows Git is the official `Git-*.tar.bz2` archive, so the stick includes bash. `git/cmd` stays the only Git directory on PATH. An older MinGit tree is replaced because it has no `usr/bin/bash.exe`.
+- The wizard can download portable PowerShell 7 into `pwsh/` and prepend it while Cursor is open. The session sets `POWERSHELL_TELEMETRY_OPTOUT=1` and `POWERSHELL_UPDATECHECK=Off`.
+- `CursorPortable-Shell.cmd` and `cursor-portable-shell` start cmd, PowerShell, or bash with the stick on that process PATH only.
+- Plain `settings.json` gains portable terminal profiles. The default profile is left unchanged.
+- macOS and Linux can include GNU bash 5.3.20. Linux x64 is published. Another target is included once its SHA-256 is committed.
+
+## [1.0.10]
+
 - The wizard downloads a relocatable Git onto the drive and prepends it while Cursor is open. Windows uses MinGit. macOS and Linux use the relocatable Git builds from dugite-native.
 - The setup wizard uses tkinter from the Python standard library.
 - The wizard and pack script install the newest relocatable CPython 3.14 on the drive.

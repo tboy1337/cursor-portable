@@ -94,6 +94,12 @@ def member_key(name: str) -> str | None:
     return relative.as_posix()
 
 
+def _outside_link(linkname: str) -> bool:
+    """Return whether ``linkname`` points outside the archive."""
+    text = linkname.replace("\\", "/")
+    return text.startswith("/") or (len(text) >= 2 and text[1] == ":")
+
+
 def link_target_key(owner_key: str, linkname: str) -> str | None:
     """Resolve a symlink target relative to ``owner_key``."""
     text = linkname.replace("\\", "/")
@@ -154,6 +160,9 @@ def _store_link(
     by_key: dict[str, _Member],
     target: Path,
 ) -> Failure | None:
+    if item.kind == "symlink" and _outside_link(item.link):
+        LOGGER.info("Skipping Git symlink %s -> %s", item.key, item.link)
+        return None
     key = _next_key(item)
     if isinstance(key, Failure):
         return key

@@ -61,3 +61,5 @@ class InstallChoices:
     include_state_backup: bool = False
     target_os: HostSystem = HostSystem.WINDOWS
     target_arch: str = "x64"
+    include_powershell: bool = True
+    include_bash: bool = True

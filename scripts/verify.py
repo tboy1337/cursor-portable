@@ -36,6 +36,7 @@ def _shellcheck_groups() -> tuple[tuple[str, tuple[Path, ...]], ...]:
             "bash",
             (
                 _LAUNCHERS / "cursor-portable",
+                _LAUNCHERS / "cursor-portable-shell",
                 _SHELL / "posix-extractor.sh",
                 _SHELL / "run_docker_session.sh",
             ),
@@ -45,6 +46,7 @@ def _shellcheck_groups() -> tuple[tuple[str, tuple[Path, ...]], ...]:
             (
                 _SHELL / "prepend-path.sh",
                 _SHELL / "session-stub.sh",
+                ROOT / "scripts" / "build_static_bash.sh",
             ),
         ),
     )
@@ -113,7 +115,7 @@ def _steps(*, skip_pytest: bool) -> list[tuple[str, list[str]]]:
                 "blinter",
                 "--fail-on",
                 "warning",
-                str(_LAUNCHERS / "CursorPortable.cmd"),
+                str(_LAUNCHERS),
             ),
         ),
     ]

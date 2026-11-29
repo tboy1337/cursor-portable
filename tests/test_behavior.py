@@ -126,8 +126,13 @@ from cursor_portable.models import (
     host_system_name,
 )
 from cursor_portable.profile.copy_profile import copy_profile
-from cursor_portable.profile.settings import set_git_path, set_interpreter
+from cursor_portable.profile.settings import (
+    merge_object_setting,
+    set_git_path,
+    set_interpreter,
+)
 from cursor_portable.profile.sources import profile_sources
+from cursor_portable.profile.terminals import apply_shell_profiles
 from cursor_portable.python_runtime.pin import select_python_asset
 from cursor_portable.repack.commands import extract_command
 from cursor_portable.repack.copy_tree import copy_tree
@@ -619,7 +624,49 @@ def test_profile_copy_and_settings(tmp_path: Path) -> None:
     settings.write_text("{ /* comment */ }", encoding="utf-8")
     assert set_interpreter(settings, Path("python")) is False
     assert set_git_path(settings, Path("git")) is False
+    assert (
+        merge_object_setting(
+            settings, "terminal.integrated.profiles.windows", {}, "profiles"
+        )
+        is False
+    )
     assert settings.read_text(encoding="utf-8") == "{ /* comment */ }"
+    profiles = layout.user_data / "User" / "profiles.json"
+    assert merge_object_setting(
+        profiles,
+        "terminal.integrated.profiles.windows",
+        {"Portable Command Prompt": {"path": "cmd.exe"}},
+        "profiles",
+    )
+    assert merge_object_setting(
+        profiles,
+        "terminal.integrated.profiles.windows",
+        {"Portable PowerShell": {"path": "E:/pwsh/pwsh.exe", "args": ["-NoLogo"]}},
+        "profiles",
+    )
+    saved = profiles.read_text(encoding="utf-8")
+    assert "Portable Command Prompt" in saved
+    assert "Portable PowerShell" in saved
+    profiles.write_text(
+        '{"terminal.integrated.profiles.windows": "cmd"}', encoding="utf-8"
+    )
+    assert (
+        merge_object_setting(
+            profiles,
+            "terminal.integrated.profiles.windows",
+            {"Portable Command Prompt": {"path": "cmd.exe"}},
+            "profiles",
+        )
+        is False
+    )
+    (layout.pwsh / "pwsh.exe").parent.mkdir(parents=True, exist_ok=True)
+    (layout.pwsh / "pwsh.exe").write_bytes(b"pwsh")
+    shell_settings = layout.user_data / "User" / "shell.json"
+    assert apply_shell_profiles(shell_settings, layout, HostSystem.WINDOWS) is True
+    shell_text = shell_settings.read_text(encoding="utf-8")
+    assert "Portable PowerShell" in shell_text
+    assert "Portable Command Prompt" in shell_text
+    assert "terminal.integrated.defaultProfile" not in shell_text
 
 
 def test_path_home_shortcuts_and_cache(tmp_path: Path) -> None:
@@ -929,16 +976,21 @@ def test_install_sfx_and_launch(tmp_path: Path) -> None:
     assert python_segments(layout, HostSystem.LINUX)[0].endswith("bin")
     windows = session_segments(layout, HostSystem.WINDOWS)
     assert windows[0] == str(layout.python)
-    assert windows[-1] == str(layout.git / "cmd")
+    assert windows[-2] == str(layout.git / "cmd")
+    assert windows[-1] == str(layout.pwsh)
     assert session_segments(layout, HostSystem.LINUX) == (
         str(layout.python / "bin"),
         str(layout.git / "bin"),
+        str(layout.pwsh),
+        str(layout.bash / "bin"),
     )
     command = build_launch(layout, cache, tmp_path / "scratch", HostSystem.WINDOWS)
     assert "data" in command.argv[1].replace("\\", "/")
     assert command.argv[1].replace("\\", "/").endswith("data/user-data")
     assert "--disk-cache-dir=" in command.argv[3]
     assert ("NODE_NO_WARNINGS", "1") in command.extra_env
+    assert ("POWERSHELL_TELEMETRY_OPTOUT", "1") in command.extra_env
+    assert ("POWERSHELL_UPDATECHECK", "Off") in command.extra_env
     session = SessionRecord(
         path_segments=[str(layout.python)], path_separator=";", pid="1"
     )

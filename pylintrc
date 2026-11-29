@@ -8,10 +8,12 @@ const-rgx = (([A-Z_][A-Z0-9_]*)|(__.*__)|winreg)
 
 [DESIGN]
 max-args = 10
-max-attributes = 16
+# StickLayout keeps one field per directory, including pwsh, bash, and the shell launchers.
+max-attributes = 20
 max-bool-expr = 5
 max-locals = 35
-max-module-lines = 1300
+# Tests stay in the existing modules instead of being split by feature.
+max-module-lines = 1400
 max-positional-arguments = 8
 max-returns = 8
 max-statements = 110

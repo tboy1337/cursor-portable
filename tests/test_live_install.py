@@ -178,17 +178,39 @@ def test_acquire_payload_without_network(tmp_path: Path, monkeypatch: object) ->
                 }
             ).encode("utf-8")
             return HttpResponse(status=200, url=url, body=body, headers={})
+        if "PowerShell/PowerShell" in url:
+            body = json.dumps(
+                {
+                    "assets": [
+                        {
+                            "name": "PowerShell-7.7.0-win-x64.zip",
+                            "browser_download_url": "https://example.invalid/pwsh.zip",
+                            "digest": "sha256:" + ("12" * 32),
+                        },
+                        {
+                            "name": "PowerShell-7.7.0-win-fxdependent.zip",
+                            "browser_download_url": "https://example.invalid/fx.zip",
+                            "digest": "sha256:" + ("34" * 32),
+                        },
+                        {
+                            "name": "hashes.sha256",
+                            "browser_download_url": "https://example.invalid/hashes.sha256",
+                        },
+                    ]
+                }
+            ).encode("utf-8")
+            return HttpResponse(status=200, url=url, body=body, headers={})
         if "git-for-windows" in url:
             body = json.dumps(
                 {
                     "assets": [
                         {
-                            "name": "MinGit-2.56.0.4-64-bit.zip",
-                            "browser_download_url": "https://example.invalid/MinGit.zip",
+                            "name": "Git-2.56.1-64-bit.tar.bz2",
+                            "browser_download_url": "https://example.invalid/Git.tar.bz2",
                             "digest": "sha256:" + ("cd" * 32),
                         },
                         {
-                            "name": "MinGit-2.56.0.4-busybox-64-bit.zip",
+                            "name": "Git-2.56.1-busybox-64-bit.tar.bz2",
                             "browser_download_url": "https://example.invalid/busybox.zip",
                             "digest": "sha256:" + ("ef" * 32),
                         },
@@ -220,9 +242,24 @@ def test_acquire_payload_without_network(tmp_path: Path, monkeypatch: object) ->
             with zipfile.ZipFile(destination, "w") as handle:
                 handle.writestr("cursor.exe", b"cli")
             return
-        if destination.name.startswith("MinGit-"):
+        if destination.name.startswith("PowerShell-") and destination.name.endswith(
+            ".zip"
+        ):
             with zipfile.ZipFile(destination, "w") as handle:
-                handle.writestr("cmd/git.exe", b"git")
+                handle.writestr("pwsh.exe", b"pwsh")
+            return
+        if destination.name.startswith("Git-") and destination.name.endswith(
+            ".tar.bz2"
+        ):
+            with tarfile.open(destination, "w:bz2") as handle:
+                payload = b"git"
+                info = tarfile.TarInfo("cmd/git.exe")
+                info.size = len(payload)
+                handle.addfile(info, BytesIO(payload))
+                bash = b"bash"
+                bash_info = tarfile.TarInfo("usr/bin/bash.exe")
+                bash_info.size = len(bash)
+                handle.addfile(bash_info, BytesIO(bash))
             return
         destination.write_bytes(b"installer")
 
@@ -268,6 +305,10 @@ def test_acquire_payload_without_network(tmp_path: Path, monkeypatch: object) ->
     assert (tmp_path / "payload" / "ide-user" / "Cursor.exe").is_file()
     assert (tmp_path / "payload" / "python" / "python.exe").is_file()
     assert (tmp_path / "payload" / "git" / "cmd" / "git.exe").read_bytes() == b"git"
+    assert (tmp_path / "payload" / "git" / "usr" / "bin" / "bash.exe").read_bytes() == (
+        b"bash"
+    )
+    assert (tmp_path / "payload" / "pwsh" / "pwsh.exe").read_bytes() == b"pwsh"
     assert (tmp_path / "payload" / "cli" / "cursor.exe").is_file()
     assert (tmp_path / "payload" / "tool" / "cursor_portable" / "__init__.py").is_file()
     assert messages
@@ -519,6 +560,8 @@ def test_acquire_reports_each_download_failure(
     patch(acquire, "copy_tool_package", lambda _path: None)
     patch(acquire, "ensure_python", lambda *_args, **_kwargs: None)
     patch(acquire, "ensure_git", lambda *_args, **_kwargs: None)
+    patch(acquire, "ensure_pwsh", lambda *_args, **_kwargs: None)
+    patch(acquire, "ensure_bash", lambda *_args, **_kwargs: None)
     patch(
         acquire,
         "ensure_ide",
@@ -784,6 +827,8 @@ def test_install_steps_replace_partial_trees(
     )
     patch(acquire, "ensure_python", lambda *_args, **_kwargs: None)
     patch(acquire, "ensure_git", lambda *_args, **_kwargs: None)
+    patch(acquire, "ensure_pwsh", lambda *_args, **_kwargs: None)
+    patch(acquire, "ensure_bash", lambda *_args, **_kwargs: None)
     patch(acquire, "ensure_ide", lambda *_args, **_kwargs: None)
     assert (
         acquire.acquire_payload(choices, HostSystem.WINDOWS, tmp_path / "three") is None

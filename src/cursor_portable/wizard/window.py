@@ -10,6 +10,7 @@ import tkinter as tk
 from tkinter import messagebox
 from typing import Literal
 
+from cursor_portable.bash_runtime.pin import bash_is_published
 from cursor_portable.disk.commands import (
     DiskPlan,
     RepairMode,
@@ -27,6 +28,7 @@ from cursor_portable.models import (
     ProductKind,
     ProfileMode,
 )
+from cursor_portable.powershell_runtime.pin import about_megabytes, download_bytes
 from cursor_portable.wizard.flow import (
     DriveDisposition,
     WizardStep,
@@ -94,6 +96,13 @@ def _window_open(widget: tk.Misc) -> bool:
         return bool(widget.winfo_exists())
     except tk.TclError:
         return False
+
+
+def _powershell_label(system: HostSystem, arch: str) -> str:
+    size = download_bytes(system, arch)
+    if size is None:
+        return "PowerShell 7"
+    return f"PowerShell 7 ({about_megabytes(size)})"
 
 
 def _option(
@@ -195,6 +204,47 @@ class TargetPage(tk.Frame):
         self._arch = tk.StringVar(self, _default_arch())
         self.x64 = _option(self, self._arch, "x64", "x64")
         self.arm64 = _option(self, self._arch, "ARM64", "arm64")
+        self._powershell = tk.BooleanVar(self, True)
+        self._bash = tk.BooleanVar(self, True)
+        self.powershell = tk.Checkbutton(
+            self,
+            text="PowerShell 7",
+            variable=self._powershell,
+            anchor=tk.W,
+        )
+        self.bash = tk.Checkbutton(
+            self,
+            text="Bash",
+            variable=self._bash,
+            anchor=tk.W,
+        )
+        self.powershell.pack(fill=tk.X, anchor=tk.W, pady=(8, 2))
+        self.bash.pack(fill=tk.X, anchor=tk.W, pady=2)
+        self._system.trace_add("write", self._refresh_shells)
+        self._arch.trace_add("write", self._refresh_shells)
+        self._refresh_shells()
+
+    def _refresh_shells(self, *_args: object) -> None:
+        system = self.target_os()
+        arch = self.target_arch()
+        self.powershell.configure(text=_powershell_label(system, arch))
+        published = bash_is_published(system, arch)
+        if published:
+            self.bash.configure(state=tk.NORMAL, text="Bash")
+            return
+        self._bash.set(False)
+        self.bash.configure(
+            state=tk.DISABLED,
+            text="Bash is not published for this target",
+        )
+
+    def include_powershell(self) -> bool:
+        """Return whether the stick should carry PowerShell 7."""
+        return bool(self._powershell.get())
+
+    def include_bash(self) -> bool:
+        """Return whether the stick should carry bash."""
+        return bool(self._bash.get())
 
     def target_os(self) -> HostSystem:
         """Return the selected operating system."""
@@ -729,6 +779,8 @@ class SetupWizard(tk.Tk):
             typed_label=self.drive_page.confirmation_text(),
             target_os=self.target_page.target_os(),
             target_arch=self.target_page.target_arch(),
+            include_powershell=self.target_page.include_powershell(),
+            include_bash=self.target_page.include_bash(),
         )
 
     def summary(self) -> Sequence[str]:
@@ -746,6 +798,8 @@ class SetupWizard(tk.Tk):
             disposition=disposition,
             target=self.target_page.target_os(),
             arch=self.target_page.target_arch(),
+            include_powershell=self.target_page.include_powershell(),
+            include_bash=self.target_page.include_bash(),
         )
 
     def report_progress(self, callback: Callable[[str], None] | None) -> None:

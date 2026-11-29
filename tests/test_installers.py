@@ -21,7 +21,13 @@ from cursor_portable._version import (
     resolve_version,
     write_version_stamp,
 )
+from cursor_portable.bash_runtime.pin import (
+    bash_is_published,
+    committed_sha256,
+    vendored_bash,
+)
 from cursor_portable.download.http_client import HttpResponse
+from cursor_portable.download.verify_file import file_sha256
 from cursor_portable.failure import Failure
 from cursor_portable.git_runtime.extract import extract_git_archive
 from cursor_portable.git_runtime.pin import (
@@ -39,6 +45,7 @@ from cursor_portable.models import (
     ProductKind,
     ProfileMode,
 )
+from cursor_portable.powershell_runtime.pin import select_powershell_asset
 from cursor_portable.repack.layout import StickLayout
 from scripts.ci_pack import _copy_package, _github_headers, tkinter_support
 from scripts.ci_publish import main as publish_main
@@ -557,11 +564,12 @@ def test_install_replaces_python_from_another_minor(tmp_path: Path) -> None:
 
 def test_select_git_asset_skips_busybox_and_hash_files() -> None:
     names = (
-        "MinGit-2.9.0-64-bit.zip",
-        "MinGit-2.10.0-64-bit.zip",
-        "MinGit-2.10.0-busybox-64-bit.zip",
-        "MinGit-2.10.0-32-bit.zip",
-        "MinGit-2.10.0-arm64.zip",
+        "Git-2.9.0-64-bit.tar.bz2",
+        "Git-2.10.0-64-bit.tar.bz2",
+        "Git-2.10.0-busybox-64-bit.tar.bz2",
+        "Git-2.10.0-32-bit.tar.bz2",
+        "Git-2.10.0-arm64.tar.bz2",
+        "MinGit-9.0.0-64-bit.zip",
         "dugite-native-v2.55.0-aaaa-macOS-x64.tar.gz",
         "dugite-native-v2.56.0-bbbb-macOS-x64.tar.gz",
         "dugite-native-v2.56.0-bbbb-macOS-x64.tar.gz.sha256",
@@ -570,10 +578,11 @@ def test_select_git_asset_skips_busybox_and_hash_files() -> None:
         "dugite-native-v2.56.0-bbbb-ubuntu-x64.lzma",
     )
     assert (
-        select_git_asset(names, HostSystem.WINDOWS, "x64") == "MinGit-2.10.0-64-bit.zip"
+        select_git_asset(names, HostSystem.WINDOWS, "x64")
+        == "Git-2.10.0-64-bit.tar.bz2"
     )
     assert select_git_asset(names, HostSystem.WINDOWS, "arm64") == (
-        "MinGit-2.10.0-arm64.zip"
+        "Git-2.10.0-arm64.tar.bz2"
     )
     assert select_git_asset(names, HostSystem.MACOS, "x64") == (
         "dugite-native-v2.56.0-bbbb-macOS-x64.tar.gz"
@@ -584,10 +593,10 @@ def test_select_git_asset_skips_busybox_and_hash_files() -> None:
     assert select_git_asset(names, HostSystem.LINUX, "x64") is None
     assert select_git_asset(names, HostSystem.WINDOWS, "sparc") is None
     assert select_git_asset(
-        ("MinGit-2.beta-64-bit.zip", "MinGit-2.10.0-64-bit.zip"),
+        ("Git-2.beta-64-bit.tar.bz2", "Git-2.10.0-64-bit.tar.bz2"),
         HostSystem.WINDOWS,
         "x64",
-    ) == ("MinGit-2.10.0-64-bit.zip")
+    ) == ("Git-2.10.0-64-bit.tar.bz2")
     assert git_executable(Path("git"), HostSystem.WINDOWS).name == "git.exe"
     assert git_executable(Path("git"), HostSystem.LINUX).name == "git"
     assert parse_sha256_text("") is None
@@ -645,7 +654,7 @@ def test_git_archive_selects_the_asset_for_the_target(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    windows = "MinGit-2.56.0.4-64-bit.zip"
+    windows = "Git-2.56.1-64-bit.tar.bz2"
     linux = "dugite-native-v2.56.0-bbbb-ubuntu-x64.tar.gz"
     digest = "ab" * 32
     assets = [
@@ -654,7 +663,7 @@ def test_git_archive_selects_the_asset_for_the_target(
             "browser_download_url": f"https://example.invalid/{asset_name}",
             "digest": f"sha256:{digest}",
         }
-        for asset_name in (windows, "MinGit-2.56.0.4-busybox-64-bit.zip", linux)
+        for asset_name in (windows, "Git-2.56.1-busybox-64-bit.tar.bz2", linux)
     ]
     body = json.dumps({"assets": assets}).encode("utf-8")
 
@@ -685,6 +694,112 @@ def test_git_archive_selects_the_asset_for_the_target(
     )
 
 
+def test_select_powershell_asset_skips_framework_dependent_builds() -> None:
+    names = (
+        "PowerShell-7.6.7-win-x64.zip",
+        "PowerShell-7.7.0-win-x64.zip",
+        "PowerShell-7.7.0-win-fxdependent.zip",
+        "PowerShell-7.7.0-win-arm64.zip",
+        "powershell-7.7.0-linux-x64.tar.gz",
+        "powershell-7.7.0-linux-x64-fxdependent.tar.gz",
+        "powershell-7.7.0-linux-musl-x64.tar.gz",
+        "powershell-7.6.0-linux-arm64.tar.gz",
+        "powershell-7.7.0-linux-arm64.tar.gz",
+        "powershell-7.7.0-osx-x64.tar.gz",
+        "powershell-7.7.0-osx-arm64.tar.gz",
+        "powershell-7.7.0-osx-arm64.pkg",
+        "PowerShell-7.7.0-preview.1-win-x64.zip",
+    )
+    assert (
+        select_powershell_asset(names, HostSystem.WINDOWS, "x64")
+        == "PowerShell-7.7.0-win-x64.zip"
+    )
+    assert (
+        select_powershell_asset(names, HostSystem.WINDOWS, "arm64")
+        == "PowerShell-7.7.0-win-arm64.zip"
+    )
+    assert (
+        select_powershell_asset(names, HostSystem.LINUX, "x64")
+        == "powershell-7.7.0-linux-x64.tar.gz"
+    )
+    assert (
+        select_powershell_asset(names, HostSystem.LINUX, "arm64")
+        == "powershell-7.7.0-linux-arm64.tar.gz"
+    )
+    assert (
+        select_powershell_asset(names, HostSystem.MACOS, "arm64")
+        == "powershell-7.7.0-osx-arm64.tar.gz"
+    )
+    assert select_powershell_asset(names, HostSystem.WINDOWS, "sparc") is None
+
+
+def test_ensure_pwsh_keeps_a_tree_and_replaces_a_broken_one(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+
+    def archive(*_args: object, **_kwargs: object) -> Path:
+        calls.append("download")
+        path = tmp_path / "PowerShell-7.7.0-win-x64.zip"
+        with zipfile.ZipFile(path, "w") as handle:
+            handle.writestr("pwsh.exe", b"pwsh")
+        return path
+
+    monkeypatch.setattr(acquire, "_pwsh_archive", archive)
+    broken = tmp_path / "cached" / "pwsh"
+    broken.mkdir(parents=True)
+    (broken / "stale.txt").write_text("stale", encoding="utf-8")
+    assert (
+        acquire.ensure_pwsh(HostSystem.WINDOWS, tmp_path / "cached", arch="x64") is None
+    )
+    assert (broken / "pwsh.exe").read_bytes() == b"pwsh"
+    assert not (broken / "stale.txt").exists()
+    assert calls == ["download"]
+    assert (
+        acquire.ensure_pwsh(HostSystem.WINDOWS, tmp_path / "cached", arch="x64") is None
+    )
+    assert calls == ["download"]
+
+
+def test_pwsh_sha256_uses_digest_then_hashes_file(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    name = "PowerShell-7.7.0-win-x64.zip"
+    digest = "ab" * 32
+    published = {
+        "assets": [
+            {
+                "name": name,
+                "browser_download_url": "https://example.invalid/pwsh.zip",
+                "digest": f"sha256:{digest}",
+            }
+        ]
+    }
+    assert acquire._pwsh_sha256(published, name, tmp_path) == digest
+
+    def write_hash(_url: str, destination: Path, **_kwargs: object) -> None:
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(f"{'cd' * 32} *{name}\n", encoding="utf-8")
+
+    monkeypatch.setattr(acquire, "download_https", write_hash)
+    sibling = {
+        "assets": [
+            {
+                "name": name,
+                "browser_download_url": "https://example.invalid/pwsh.zip",
+            },
+            {
+                "name": "hashes.sha256",
+                "browser_download_url": "https://example.invalid/hashes.sha256",
+            },
+        ]
+    }
+    assert acquire._pwsh_sha256(sibling, name, tmp_path / "sums") == "cd" * 32
+    assert isinstance(acquire._pwsh_sha256({"assets": []}, name, tmp_path), Failure)
+
+
 def test_ensure_git_keeps_a_tree_and_replaces_a_broken_one(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -693,9 +808,10 @@ def test_ensure_git_keeps_a_tree_and_replaces_a_broken_one(
 
     def archive(*_args: object, **_kwargs: object) -> Path:
         calls.append("download")
-        path = tmp_path / "MinGit-2.56.0.4-64-bit.zip"
-        with zipfile.ZipFile(path, "w") as handle:
-            handle.writestr("cmd/git.exe", b"git")
+        path = tmp_path / "Git-2.56.1-64-bit.tar.bz2"
+        with tarfile.open(path, "w:bz2") as handle:
+            _add_bytes(handle, "cmd/git.exe", b"git")
+            _add_bytes(handle, "usr/bin/bash.exe", b"bash")
         return path
 
     monkeypatch.setattr(acquire, "_git_archive", archive)
@@ -706,18 +822,39 @@ def test_ensure_git_keeps_a_tree_and_replaces_a_broken_one(
         acquire.ensure_git(HostSystem.WINDOWS, tmp_path / "cached", arch="x64") is None
     )
     assert (broken / "cmd" / "git.exe").read_bytes() == b"git"
+    assert (broken / "usr" / "bin" / "bash.exe").read_bytes() == b"bash"
     assert not (broken / "stale.txt").exists()
     assert calls == ["download"]
     assert (
         acquire.ensure_git(HostSystem.WINDOWS, tmp_path / "cached", arch="x64") is None
     )
     assert calls == ["download"]
+    (broken / "usr" / "bin" / "bash.exe").unlink()
+    assert (
+        acquire.ensure_git(HostSystem.WINDOWS, tmp_path / "cached", arch="x64") is None
+    )
+    assert (broken / "usr" / "bin" / "bash.exe").is_file()
+    assert calls == ["download", "download"]
     kept = tmp_path / "kept" / "git" / "bin"
     kept.mkdir(parents=True)
     (kept / "git").write_bytes(b"keep")
     assert acquire.ensure_git(HostSystem.LINUX, tmp_path / "kept", arch="x64") is None
-    assert calls == ["download"]
+    assert calls == ["download", "download"]
     assert (kept / "git").read_bytes() == b"keep"
+
+
+def test_extract_git_archive_skips_proc_symlinks(tmp_path: Path) -> None:
+    archive = tmp_path / "proc.tar"
+    with tarfile.open(archive, "w") as handle:
+        _add_bytes(handle, "usr/bin/bash.exe", b"bash")
+        link = tarfile.TarInfo("dev/fd")
+        link.type = tarfile.SYMTYPE
+        link.linkname = "/proc/self/fd"
+        handle.addfile(link)
+    destination = tmp_path / "proc"
+    assert extract_git_archive(archive, destination) is None
+    assert (destination / "usr" / "bin" / "bash.exe").read_bytes() == b"bash"
+    assert not (destination / "dev" / "fd").exists()
 
 
 def test_extract_git_archive_materializes_links(tmp_path: Path) -> None:
@@ -900,3 +1037,28 @@ def test_install_replaces_git_without_an_executable(tmp_path: Path) -> None:
     )
     assert (layout.git / "cmd" / "git.exe").read_bytes() == b"git"
     assert not (layout.git / "stale.txt").exists()
+
+
+def test_vendored_linux_bash_matches_its_sha256(tmp_path: Path) -> None:
+    name = "bash-linux-x64"
+    digest = committed_sha256(name)
+    binary = vendored_bash(name)
+    assert digest is not None
+    assert binary is not None
+    assert file_sha256(binary) == digest
+    assert bash_is_published(HostSystem.LINUX, "x64") is True
+    assert bash_is_published(HostSystem.LINUX, "arm64") is False
+    assert bash_is_published(HostSystem.WINDOWS, "x64") is False
+    assert isinstance(
+        acquire.ensure_bash(HostSystem.WINDOWS, tmp_path / "win", arch="x64"),
+        Failure,
+    )
+    assert acquire.ensure_bash(HostSystem.LINUX, tmp_path / "linux", arch="x64") is None
+    copied = tmp_path / "linux" / "bash" / "bin" / "bash"
+    assert copied.is_file()
+    assert file_sha256(copied) == digest
+    assert acquire.ensure_bash(HostSystem.LINUX, tmp_path / "linux", arch="x64") is None
+    assert isinstance(
+        acquire.ensure_bash(HostSystem.LINUX, tmp_path / "arm", arch="arm64"),
+        Failure,
+    )

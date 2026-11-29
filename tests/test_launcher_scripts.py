@@ -19,7 +19,9 @@ from cursor_portable.repack.launchers import (
 _REPO_LAUNCHERS = Path(__file__).resolve().parent / "launchers"
 _NAMES = (
     "CursorPortable.cmd",
+    "CursorPortable-Shell.cmd",
     "cursor-portable",
+    "cursor-portable-shell",
     "Start-HeadlessCursor.ps1",
     "Hide-ConsoleWindow.ps1",
     "Show-ConsoleWindow.ps1",
@@ -62,6 +64,18 @@ def test_write_launcher_scripts_emits_lint_targets(tmp_path: Path) -> None:
     assert b"\r" not in bash
     assert bash.startswith(b"#!/usr/bin/env bash\n")
     assert cmd.startswith(b"@echo off\r\n")
+    shell_cmd = written["CursorPortable-Shell.cmd"]
+    shell_unix = written["cursor-portable-shell"]
+    assert b"\r" not in shell_unix
+    assert shell_unix.startswith(b"#!/usr/bin/env bash\n")
+    path_line = next(
+        line
+        for line in shell_cmd.decode("ascii").splitlines()
+        if line.startswith('set "PATH=')
+    )
+    assert "usr\\bin" not in path_line
+    assert "git\\cmd" in path_line
+    assert "%~dp0pwsh" in path_line
     bodies = _command_bodies(cmd.decode("ascii"))
     snippets = [
         written["Start-HeadlessCursor.ps1"],

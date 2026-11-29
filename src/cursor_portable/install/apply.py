@@ -20,12 +20,19 @@ from cursor_portable.models import (
     ProductKind,
     ProfileMode,
 )
+from cursor_portable.powershell_runtime.pin import powershell_tree_matches
 from cursor_portable.profile.copy_profile import copy_profile
 from cursor_portable.profile.settings import set_git_path, set_interpreter
 from cursor_portable.profile.sources import ProfileSources
+from cursor_portable.profile.terminals import apply_shell_profiles
 from cursor_portable.python_runtime.pin import PYTHON_MINOR, python_tree_matches
 from cursor_portable.repack.copy_tree import copy_tree
-from cursor_portable.repack.launchers import unix_launcher_text, windows_launcher_text
+from cursor_portable.repack.launchers import (
+    unix_launcher_text,
+    unix_shell_text,
+    windows_launcher_text,
+    windows_shell_text,
+)
 from cursor_portable.repack.layout import StickLayout, ensure_data_dirs
 from cursor_portable.repack.meta import write_version_file
 from cursor_portable.repack.product_json import (
@@ -81,10 +88,13 @@ def _copy_products(
     source_app: Path,
     layout: StickLayout,
     choices: InstallChoices,
+    *,
     python_source: Path | None,
     cli_source: Path | None,
     tool_source: Path | None,
     git_source: Path | None,
+    pwsh_source: Path | None,
+    bash_source: Path | None,
     progress: Callable[[str], None] | None,
 ) -> tuple[str, str] | Failure:
     version = "unknown"
@@ -100,31 +110,44 @@ def _copy_products(
         and cli_source.is_dir()
     ):
         _copy_named(cli_source, layout.cli, "Cursor CLI", layout.root, progress)
-    if python_source is not None and python_source.is_dir():
-        prepared = _prepare_python_destination(layout.python)
+    copies = (
+        (python_source, layout.python, "portable Python", _prepare_python_destination),
+        (git_source, layout.git, "portable Git", _prepare_git_destination),
+        (pwsh_source, layout.pwsh, "portable PowerShell", _prepare_pwsh_destination),
+        (bash_source, layout.bash, "portable bash", None),
+        (tool_source, layout.tool, "the launcher", None),
+    )
+    for source, destination, label, prepare in copies:
+        failure = _copy_optional(
+            source,
+            destination,
+            label,
+            layout.root,
+            progress,
+            prepare,
+        )
+        if failure is not None:
+            return failure
+    return version, commit
+
+
+def _copy_optional(
+    source: Path | None,
+    destination: Path,
+    label: str,
+    root: Path,
+    progress: Callable[[str], None] | None,
+    prepare: Callable[[Path], Failure | None] | None,
+) -> Failure | None:
+    """Copy ``source`` when it is a directory, after an optional cleanup."""
+    if source is None or not source.is_dir():
+        return None
+    if prepare is not None:
+        prepared = prepare(destination)
         if prepared is not None:
             return prepared
-        _copy_named(
-            python_source,
-            layout.python,
-            "portable Python",
-            layout.root,
-            progress,
-        )
-    if git_source is not None and git_source.is_dir():
-        prepared_git = _prepare_git_destination(layout.git)
-        if prepared_git is not None:
-            return prepared_git
-        _copy_named(
-            git_source,
-            layout.git,
-            "portable Git",
-            layout.root,
-            progress,
-        )
-    if tool_source is not None and tool_source.is_dir():
-        _copy_named(tool_source, layout.tool, "the launcher", layout.root, progress)
-    return version, commit
+    _copy_named(source, destination, label, root, progress)
+    return None
 
 
 def _prepare_python_destination(destination: Path) -> Failure | None:
@@ -140,6 +163,21 @@ def _prepare_python_destination(destination: Path) -> Failure | None:
         shutil.rmtree(destination)
     except OSError as exc:
         return Failure("python", f"Could not replace Python in {destination}: {exc}")
+    return None
+
+
+def _prepare_pwsh_destination(destination: Path) -> Failure | None:
+    """Remove a PowerShell directory that does not contain pwsh."""
+    if not destination.exists() or powershell_tree_matches(destination):
+        return None
+    LOGGER.info("Removing %s because it has no pwsh executable", destination)
+    try:
+        shutil.rmtree(destination)
+    except OSError as exc:
+        return Failure(
+            "pwsh",
+            f"Could not replace PowerShell in {destination}: {exc}",
+        )
     return None
 
 
@@ -182,6 +220,7 @@ def _finish_profile(
         settings = layout.user_data / "User" / "settings.json"
         set_interpreter(settings, interpreter_path(layout, choices.target_os))
         _set_git_setting(settings, layout.git, choices.target_os)
+        apply_shell_profiles(settings, layout, choices.target_os)
 
 
 def _set_git_setting(settings: Path, folder: Path, system: HostSystem) -> None:
@@ -202,6 +241,8 @@ def install_tree(  # pylint: disable=too-many-arguments
     cli_source: Path | None = None,
     tool_source: Path | None = None,
     git_source: Path | None = None,
+    pwsh_source: Path | None = None,
+    bash_source: Path | None = None,
     progress: Callable[[str], None] | None = None,
 ) -> Failure | None:
     """Install the selected product onto the stick layout."""
@@ -221,11 +262,13 @@ def install_tree(  # pylint: disable=too-many-arguments
         source_app,
         layout,
         choices,
-        python_source,
-        cli_source,
-        tool_source,
-        git_source,
-        progress,
+        python_source=python_source,
+        cli_source=cli_source,
+        tool_source=tool_source,
+        git_source=git_source,
+        pwsh_source=pwsh_source,
+        bash_source=bash_source,
+        progress=progress,
     )
     if isinstance(copied, Failure):
         return copied
@@ -249,14 +292,20 @@ def install_tree(  # pylint: disable=too-many-arguments
 def _write_launcher(layout: StickLayout, target: HostSystem) -> None:
     if target is HostSystem.WINDOWS:
         layout.windows_launcher.write_bytes(windows_launcher_text().encode("utf-8"))
-        if layout.unix_launcher.exists():
-            layout.unix_launcher.unlink()
+        layout.windows_shell.write_bytes(windows_shell_text().encode("utf-8"))
+        _remove_files(layout.unix_launcher, layout.unix_shell)
         return
     layout.unix_launcher.write_text(unix_launcher_text(), encoding="utf-8")
-    current = layout.unix_launcher.stat().st_mode
-    layout.unix_launcher.chmod(current | stat.S_IEXEC)
-    if layout.windows_launcher.exists():
-        layout.windows_launcher.unlink()
+    layout.unix_shell.write_text(unix_shell_text(), encoding="utf-8")
+    for path in (layout.unix_launcher, layout.unix_shell):
+        path.chmod(path.stat().st_mode | stat.S_IEXEC)
+    _remove_files(layout.windows_launcher, layout.windows_shell)
+
+
+def _remove_files(*paths: Path) -> None:
+    for path in paths:
+        if path.exists():
+            path.unlink()
 
 
 def _clear_profile(layout: StickLayout) -> None:

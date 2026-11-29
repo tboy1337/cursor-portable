@@ -169,6 +169,12 @@ def completion_lines(mount_point: str, target: HostSystem) -> tuple[str, ...]:
     )
 
 
+def _shell_word(included: bool) -> str:
+    if included:
+        return "included"
+    return "left out"
+
+
 def summary_lines(
     *,
     product: ProductKind,
@@ -178,6 +184,8 @@ def summary_lines(
     disposition: DriveDisposition,
     target: HostSystem,
     arch: str,
+    include_powershell: bool = True,
+    include_bash: bool = True,
 ) -> tuple[str, ...]:
     """Text shown before files are copied."""
     expected = display_filesystem(filesystem_for(target))
@@ -191,6 +199,8 @@ def summary_lines(
         f"Target: {target.value} {arch}",
         f"Build: {scope.value}",
         f"Profile: {profile.value}",
+        f"PowerShell: {_shell_word(include_powershell)}",
+        f"Bash: {_shell_word(include_bash)}",
         f"Drive: {volume.mount_point} ({volume.filesystem or 'unknown'})",
         format_line,
     )

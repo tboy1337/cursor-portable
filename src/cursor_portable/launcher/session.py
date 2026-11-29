@@ -62,6 +62,7 @@ from cursor_portable.launcher.shortcuts import (
 )
 from cursor_portable.models import HostSystem, InstallScope, ProductKind
 from cursor_portable.profile.settings import set_git_path, set_interpreter
+from cursor_portable.profile.terminals import apply_shell_profiles
 from cursor_portable.repack.copy_tree import copy_tree
 from cursor_portable.repack.layout import StickLayout, ensure_data_dirs
 from cursor_portable.repack.meta import (
@@ -338,6 +339,7 @@ def _prepare_launch(
     executable = git_executable(layout.git, system)
     if executable.is_file():
         set_git_path(settings, executable)
+    apply_shell_profiles(settings, layout, system)
     return launched
 
 

@@ -157,6 +157,16 @@ def install_payload(
         cli_source=opened / "cli" if (opened / "cli").is_dir() else None,
         tool_source=opened / "tool" if (opened / "tool").is_dir() else None,
         git_source=opened / "git" if (opened / "git").is_dir() else None,
+        pwsh_source=(
+            opened / "pwsh"
+            if choices.include_powershell and (opened / "pwsh").is_dir()
+            else None
+        ),
+        bash_source=(
+            opened / "bash"
+            if choices.include_bash and (opened / "bash").is_dir()
+            else None
+        ),
         progress=progress,
     )
 

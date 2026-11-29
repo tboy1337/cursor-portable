@@ -1,6 +1,6 @@
 # Portable layout
 
-The wizard downloads the official Cursor build, a relocatable Python, and a relocatable Git on the computer where it runs, then copies that build onto the stick. The stick is for the person who created it.
+The wizard downloads the official Cursor build, a relocatable Python, a relocatable Git, and PowerShell 7 on the computer where it runs, then copies that build onto the stick. The stick is for the person who created it.
 
 
 
@@ -12,10 +12,15 @@ CursorPortable/
   data/dot-cursor/      skills, rules, MCP config, and agents
   python/               relocatable CPython 3.14 with pip
   git/                  relocatable Git
+  pwsh/                 PowerShell 7, when selected
+  bash/                 static bash on macOS and Linux, when published and selected
   tool/                 this package, imported by the launchers
   cli/                  Cursor CLI, when selected
   CursorPortable.cmd    Windows launcher, only on a Windows stick
+  CursorPortable-Shell.cmd
+                        Windows cmd, pwsh, or bash, PATH for that process only
   cursor-portable       macOS or Linux launcher, only on that system's stick
+  cursor-portable-shell macOS or Linux bash or pwsh, PATH for that process only
   meta/version.json
 ```
 
@@ -33,13 +38,23 @@ When Cursor exits, the directories added for that session are removed. A directo
 
 ## Git
 
-The stick's `git/` directory is a relocatable Git. Windows uses MinGit from Git for Windows. macOS and Linux use the relocatable Git builds published by GitHub Desktop as dugite-native, because Git does not publish a relocatable archive for those systems. The Windows PATH entry is `git/cmd`. The macOS and Linux PATH entry is `git/bin`. That directory is prepended after the portable Python directories, so `python` and `pip` stay ahead of `git`, and `git` stays ahead of a Git that was already installed.
+The stick's `git/` directory is a relocatable Git. Windows uses the official `Git-*-64-bit.tar.bz2` or `Git-*-arm64.tar.bz2` archive from Git for Windows. That archive includes `usr/bin/bash.exe`. macOS and Linux use the relocatable Git builds published by GitHub Desktop as dugite-native, because Git does not publish a relocatable archive for those systems. The Windows PATH entry is `git/cmd` only. `git/bin` and `git/usr/bin` stay off PATH: both directories contain `bash.exe` and `sh.exe`. The macOS and Linux PATH entry is `git/bin`. That directory is prepended after the portable Python directories, so `python` and `pip` stay ahead of `git`, and `git` stays ahead of a Git that was already installed.
 
-Cursor's `git.path` setting points at `git/cmd/git.exe` or `git/bin/git` when that file is on the stick. A settings file that is not plain JSON is left unchanged. A stick created before Git was added does not get `git.path`, so Cursor can still use Git already installed on the computer.
+Windows bash is started by its absolute path, `git/bin/bash.exe` when that file exists and `git/usr/bin/bash.exe` otherwise. The current archive has no `etc/post-install` scripts, and that bash starts after the tree is copied to another drive letter. A Windows tree that has `cmd/git.exe` but no `usr/bin/bash.exe` is the older MinGit layout and is replaced on the next install.
 
-A tree that already contains the Git executable is kept when the wizard runs again. A `git/` directory without that file is replaced.
+Cursor's `git.path` setting points at `git/cmd/git.exe` or `git/bin/git` when that file is on the stick. A settings file that is not plain JSON is left unchanged. A stick created before Git was added does not get `git.path`, so Cursor can still use Git already installed on the computer. The same settings file gains portable terminal profiles when it is plain JSON. The default terminal profile is left unchanged.
+
+A tree that already contains the Git executable for that system is kept when the wizard runs again. A `git/` directory without that file is replaced.
 
 An opt-in Linux container checks this PATH behavior for Python and Git. See [docker-session.md](docker-session.md).
+
+## PowerShell and bash
+
+The wizard can download the current PowerShell 7 portable archive into `pwsh/`. The checkbox shows the approximate download size. While Cursor is open, `pwsh` is prepended after `git`. The Cursor process also gets `POWERSHELL_TELEMETRY_OPTOUT=1` and `POWERSHELL_UPDATECHECK=Off`. `CursorPortable.cmd` still starts headless work with the PowerShell already installed on Windows. The new `CursorPortable-Shell.cmd` and `cursor-portable-shell` launchers put the stick directories on PATH for that process only and do not change the user PATH.
+
+On macOS and Linux, `bash/bin` is prepended after `pwsh` when that directory is part of the session. The binary is GNU bash 5.3.20 built in this repository: musl static on Linux, and linked only to libSystem on macOS. The wizard offers bash only after a SHA-256 for that target is committed beside the package. Windows does not download a separate bash.
+
+When `settings.json` is plain JSON, the install and each launch merge `terminal.integrated.profiles.windows`, `terminal.integrated.profiles.osx`, or `terminal.integrated.profiles.linux`. The profiles are Portable PowerShell, Portable Command Prompt on Windows, and Portable Bash when the bash file exists. An existing default profile is not replaced. A file that is not plain JSON, and a profile value that is not an object, are left unchanged.
 
 ## Settings copy
 

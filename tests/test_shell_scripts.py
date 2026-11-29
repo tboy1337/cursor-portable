@@ -60,6 +60,8 @@ def test_shellcheck_covers_checked_in_shell_scripts() -> None:
     packaged = {path.name for path in _SHELL.glob("*.sh")}
     assert packaged <= covered
     assert "cursor-portable" in covered
+    assert "cursor-portable-shell" in covered
+    assert "build_static_bash.sh" in covered
     assert "run_docker_session.sh" in covered
 
 
