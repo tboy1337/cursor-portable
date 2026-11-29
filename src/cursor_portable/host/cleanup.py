@@ -116,13 +116,24 @@ def default_host_root(
     return home / ".cache" / HOST_DIR_NAME
 
 
+def _grant_write(path: Path) -> None:
+    """Add owner write and keep the other permission bits.
+
+    Replacing the mode with ``S_IWRITE`` drops the search bit. POSIX then
+    cannot walk the directory, so removal fails.
+    """
+    if path.is_symlink():
+        return
+    path.chmod(path.stat().st_mode | stat.S_IWRITE)
+
+
 def _make_writable(path: Path) -> None:
     """Clear the Windows read-only bit so ``rmtree`` can remove Git packs."""
-    path.chmod(stat.S_IWRITE)
-    if not path.is_dir() or path.is_symlink():
+    _grant_write(path)
+    if path.is_symlink() or not path.is_dir():
         return
     for child in path.rglob("*"):
-        child.chmod(stat.S_IWRITE)
+        _grant_write(child)
 
 
 def _delete_tree(path: Path) -> None:
