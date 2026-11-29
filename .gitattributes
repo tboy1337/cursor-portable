@@ -1,4 +1,4 @@
-* text=auto
+* text=auto eol=lf
 
 *.py text eol=lf
 *.pyi text eol=lf
@@ -17,10 +17,8 @@ mypy.ini text eol=lf
 .gitignore text eol=lf
 .gitattributes text eol=lf
 
-tests/launchers/CursorPortable.cmd text eol=crlf
-tests/launchers/CursorPortable-Shell.cmd text eol=crlf
-tests/launchers/cursor-portable text eol=lf
-tests/launchers/cursor-portable-shell text eol=lf
+*.bat text eol=crlf
+*.cmd text eol=crlf
 *.ps1 text eol=lf
 *.sh text eol=lf
 docker/Dockerfile text eol=lf
