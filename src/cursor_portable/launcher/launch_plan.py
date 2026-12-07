@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import logging
 from pathlib import Path
+import plistlib
 
 from cursor_portable.models import HostSystem
 from cursor_portable.repack.layout import StickLayout
+
+LOGGER = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -68,8 +72,65 @@ def cursor_executable(cache_dir: Path, system: HostSystem) -> Path:
     if system is HostSystem.WINDOWS:
         return cache_dir / "Cursor.exe"
     if system is HostSystem.MACOS:
-        return cache_dir / "Cursor.app" / "Contents" / "MacOS" / "Cursor"
+        return _macos_executable(cache_dir)
     return cache_dir / "cursor"
+
+
+def app_present(cache_dir: Path) -> bool:
+    """Return whether the cache holds a Cursor or Grok Build application."""
+    names = ("Cursor.exe", "cursor")
+    if any((cache_dir / name).exists() for name in names):
+        return True
+    return any(path.is_dir() for path in cache_dir.glob("*.app"))
+
+
+def _macos_executable(cache_dir: Path) -> Path:
+    """Return the app binary, or the historical Cursor.app path."""
+    bundle = _macos_bundle(cache_dir)
+    if bundle is None:
+        return cache_dir / "Cursor.app" / "Contents" / "MacOS" / "Cursor"
+    binary = _bundle_executable_name(bundle)
+    LOGGER.info("macOS application is %s (%s)", bundle.name, binary)
+    return bundle / "Contents" / "MacOS" / binary
+
+
+def _macos_bundle(cache_dir: Path) -> Path | None:
+    """Return one application bundle in the cache."""
+    bundles = sorted(path for path in cache_dir.glob("*.app") if path.is_dir())
+    if len(bundles) == 1:
+        return bundles[0]
+    legacy = cache_dir / "Cursor.app"
+    if legacy.is_dir():
+        return legacy
+    if bundles:
+        return bundles[0]
+    return None
+
+
+def _bundle_executable_name(bundle: Path) -> str:
+    """Read CFBundleExecutable, or the bundle name without ``.app``."""
+    listed = _plist_executable(bundle / "Contents" / "Info.plist")
+    if listed:
+        return listed
+    return bundle.stem
+
+
+def _plist_executable(info: Path) -> str:
+    """Return CFBundleExecutable from an Info.plist, or an empty string."""
+    if not info.is_file():
+        return ""
+    try:
+        with info.open("rb") as handle:
+            loaded = plistlib.load(handle)
+    except (OSError, plistlib.InvalidFileException, ValueError):
+        LOGGER.warning("Could not read %s", info)
+        return ""
+    if not isinstance(loaded, dict):
+        return ""
+    name = loaded.get("CFBundleExecutable")
+    if isinstance(name, str) and name:
+        return name
+    return ""
 
 
 def build_launch(

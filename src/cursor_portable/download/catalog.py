@@ -19,11 +19,13 @@ class IdeTarget:
     scope: InstallScope | None
 
 
+# System installers are published as win32-x64 and win32-arm64.
+# The former win32-*-system ids return HTTP 500.
 IDE_TARGETS: tuple[IdeTarget, ...] = (
     IdeTarget("win32-x64-user", HostSystem.WINDOWS, "x64", InstallScope.USER),
-    IdeTarget("win32-x64-system", HostSystem.WINDOWS, "x64", InstallScope.SYSTEM),
+    IdeTarget("win32-x64", HostSystem.WINDOWS, "x64", InstallScope.SYSTEM),
     IdeTarget("win32-arm64-user", HostSystem.WINDOWS, "arm64", InstallScope.USER),
-    IdeTarget("win32-arm64-system", HostSystem.WINDOWS, "arm64", InstallScope.SYSTEM),
+    IdeTarget("win32-arm64", HostSystem.WINDOWS, "arm64", InstallScope.SYSTEM),
     IdeTarget("darwin-arm64", HostSystem.MACOS, "arm64", None),
     IdeTarget("darwin-x64", HostSystem.MACOS, "x64", None),
     IdeTarget("linux-x64", HostSystem.LINUX, "x64", None),

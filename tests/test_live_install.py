@@ -136,6 +136,13 @@ def test_platform_id_for_this_computer(monkeypatch: object) -> None:
         == "win32-x64-user"
     )
     assert (
+        ide_platform_id(HostSystem.WINDOWS, "x64", InstallScope.SYSTEM) == "win32-x64"
+    )
+    assert (
+        ide_platform_id(HostSystem.WINDOWS, "arm64", InstallScope.SYSTEM)
+        == "win32-arm64"
+    )
+    assert (
         ide_platform_id(HostSystem.LINUX, "arm64", InstallScope.USER) == "linux-arm64"
     )
     monkeypatch.setattr(  # type: ignore[attr-defined]

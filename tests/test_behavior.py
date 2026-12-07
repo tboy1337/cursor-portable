@@ -211,6 +211,8 @@ class FakeClient:
 
 def test_catalog_and_cli_script() -> None:
     assert isinstance(ide_target("win32-x64-user"), type(ide_target("darwin-arm64")))
+    assert isinstance(ide_target("win32-x64"), type(ide_target("win32-arm64")))
+    assert isinstance(ide_target("win32-x64-system"), Failure)
     assert isinstance(ide_target("nope"), Failure)
     assert "win32-x64-user" in api_download_url("win32-x64-user")
     assert setup_asset_name(HostSystem.WINDOWS, "x64").endswith(".exe")
@@ -785,7 +787,10 @@ def test_path_home_shortcuts_and_cache(tmp_path: Path) -> None:
         sync_after_exit(launched_version="1", cache_version=None) is SyncDirection.NONE
     )
     assert is_cursor_installer_name("Cursor.exe") is False
+    assert is_cursor_installer_name("grok.exe") is False
     assert is_cursor_installer_name("CursorUserSetup.exe") is True
+    assert is_cursor_installer_name("GrokBuildSetup.exe") is True
+    assert is_cursor_installer_name("GrokBuildUserSetup.exe") is True
     assert is_cursor_installer_name("inno_updater.exe") is True
     assert installer_pids(
         (ProcessInfo(4, "CursorUserSetup.exe"), ProcessInfo(5, "notepad.exe"))

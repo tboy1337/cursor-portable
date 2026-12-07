@@ -24,16 +24,24 @@ def is_cursor_editor_name(name: str) -> bool:
     return lowered in {"cursor.exe", "cursor"}
 
 
+_INSTALLER_PRODUCTS = ("cursor", "grokbuild")
+_INSTALLER_MARKERS = ("setup", "installer", "updater")
+
+
 def is_cursor_installer_name(name: str) -> bool:
-    """Return whether this process is a Cursor desktop installer."""
+    """Return whether this process is a desktop installer.
+
+    Grok Build publishes ``GrokBuildSetup.exe`` and ``GrokBuildUserSetup.exe``.
+    ``Cursor.exe`` and ``grok.exe`` are not installers.
+    """
     lowered = PurePath(name).name.casefold()
     if is_cursor_editor_name(lowered):
         return False
     if "inno_updater" in lowered:
         return True
-    if "cursor" not in lowered:
+    if not any(product in lowered for product in _INSTALLER_PRODUCTS):
         return False
-    return any(part in lowered for part in ("setup", "installer", "updater"))
+    return any(part in lowered for part in _INSTALLER_MARKERS)
 
 
 def pid_alive(pid: int) -> bool:

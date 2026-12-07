@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+## [1.0.14] - 2026-12-07
+
+- A Windows system install downloads the Grok Build system setup. The old `win32-x64-system` and `win32-arm64-system` ids return HTTP 500.
+- The session stops `GrokBuildSetup` and `GrokBuildUserSetup`, so an in-app update does not install onto the computer.
+- macOS starts `Grok Build.app`. An older `Cursor.app` still starts.
+
 ## [1.0.13] - 2026-11-29
 
 - Host uninstall removes a cache that contains read-only files, including Git pack files.

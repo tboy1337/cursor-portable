@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+from collections.abc import Mapping
 from io import BytesIO
 import json
 import os
 from pathlib import Path
+import plistlib
 import shutil
 import subprocess
 import sys
@@ -62,6 +64,7 @@ from cursor_portable.launcher.host_watch import (
 )
 from cursor_portable.launcher.launch_plan import (
     LaunchCommand,
+    app_present,
     cursor_executable,
     interpreter_path,
     python_segments,
@@ -635,6 +638,63 @@ def test_install_payload_and_launch_commands(
         DirectoryLinker(),
         delete_cache=True,
     )
+
+
+def _write_app(root: Path, name: str, info: Mapping[str, object] | None) -> None:
+    """Write one macOS bundle, including Info.plist when ``info`` is set."""
+    bundle = root / name
+    contents = bundle / "Contents"
+    contents.mkdir(parents=True)
+    if info is None:
+        return
+    with (contents / "Info.plist").open("wb") as handle:
+        plistlib.dump(info, handle)
+
+
+def test_grok_build_app_executable(tmp_path: Path) -> None:
+    """A Grok Build.app bundle is the macOS executable and a cached app."""
+    empty = tmp_path / "empty"
+    empty.mkdir()
+    assert app_present(empty) is False
+    windows = tmp_path / "windows"
+    windows.mkdir()
+    (windows / "Cursor.exe").write_text("exe", encoding="utf-8")
+    assert app_present(windows) is True
+    named = tmp_path / "named"
+    _write_app(named, "Grok Build.app", {"CFBundleExecutable": "Grok Build"})
+    assert app_present(named) is True
+    assert (
+        cursor_executable(named, HostSystem.MACOS)
+        == named / "Grok Build.app" / "Contents" / "MacOS" / "Grok Build"
+    )
+    stem = tmp_path / "stem"
+    _write_app(stem, "Grok Build.app", None)
+    assert cursor_executable(stem, HostSystem.MACOS).name == "Grok Build"
+    bad = tmp_path / "bad"
+    broken = bad / "Grok Build.app" / "Contents" / "Info.plist"
+    broken.parent.mkdir(parents=True)
+    broken.write_text("not a plist", encoding="utf-8")
+    assert cursor_executable(bad, HostSystem.MACOS).name == "Grok Build"
+    listed = tmp_path / "listed"
+    _write_app(listed, "Grok Build.app", {"CFBundleExecutable": ""})
+    assert cursor_executable(listed, HostSystem.MACOS).name == "Grok Build"
+    number = tmp_path / "number"
+    _write_app(number, "Grok Build.app", {"CFBundleExecutable": 1})
+    assert cursor_executable(number, HostSystem.MACOS).name == "Grok Build"
+    other = tmp_path / "other"
+    info = other / "Grok Build.app" / "Contents" / "Info.plist"
+    info.parent.mkdir(parents=True)
+    with info.open("wb") as handle:
+        plistlib.dump(["nope"], handle)
+    assert cursor_executable(other, HostSystem.MACOS).name == "Grok Build"
+    both = tmp_path / "both"
+    _write_app(both, "Grok Build.app", {"CFBundleExecutable": "Grok Build"})
+    _write_app(both, "Cursor.app", {"CFBundleExecutable": "Cursor"})
+    assert cursor_executable(both, HostSystem.MACOS).name == "Cursor"
+    extra = tmp_path / "extra"
+    _write_app(extra, "A.app", {"CFBundleExecutable": "A"})
+    _write_app(extra, "B.app", {"CFBundleExecutable": "B"})
+    assert cursor_executable(extra, HostSystem.MACOS).name == "A"
 
 
 def test_windows_usb_dock_counts_as_portable() -> None:

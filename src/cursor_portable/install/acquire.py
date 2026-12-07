@@ -118,16 +118,38 @@ def ide_platform_id(
     scope: InstallScope,
 ) -> str | Failure:
     """Return the official Cursor platform id for this computer and build."""
-    if system is HostSystem.WINDOWS:
-        platform_id = f"win32-{arch}-{scope.value}"
-    elif system is HostSystem.MACOS:
-        platform_id = f"darwin-{arch}"
-    else:
-        platform_id = f"linux-{arch}"
+    platform_id = _platform_id(system, arch, scope)
+    LOGGER.info(
+        "IDE platform for %s %s %s is %s",
+        system.value,
+        arch,
+        scope.value,
+        platform_id,
+    )
     known = ide_target(platform_id)
     if isinstance(known, Failure):
         return known
     return platform_id
+
+
+def _platform_id(system: HostSystem, arch: str, scope: InstallScope) -> str:
+    """Return the download id before it is checked against the catalog."""
+    if system is HostSystem.WINDOWS:
+        return _windows_platform_id(arch, scope)
+    if system is HostSystem.MACOS:
+        return f"darwin-{arch}"
+    return f"linux-{arch}"
+
+
+def _windows_platform_id(arch: str, scope: InstallScope) -> str:
+    """Return the Windows download id.
+
+    System builds are published as ``win32-x64`` and ``win32-arm64``.
+    The old ``win32-*-system`` ids return HTTP 500.
+    """
+    if scope is InstallScope.SYSTEM:
+        return f"win32-{arch}"
+    return f"win32-{arch}-{scope.value}"
 
 
 def acquire_payload(

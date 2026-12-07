@@ -28,6 +28,7 @@ from cursor_portable.launcher.headless import notify_headless
 from cursor_portable.launcher.home_link import apply_home_link, plan_home_link
 from cursor_portable.launcher.launch_plan import (
     LaunchCommand,
+    app_present,
     build_launch,
     interpreter_path,
     session_segments,
@@ -167,8 +168,8 @@ def _apply_direction(
 
 
 def _cache_ready(cache_dir: Path) -> bool:
-    names = ("Cursor.exe", "cursor", "Cursor.app")
-    return any((cache_dir / name).exists() for name in names)
+    """Return whether the cache holds an application to launch."""
+    return app_present(cache_dir)
 
 
 class _SessionWatch:
